@@ -1,16 +1,20 @@
 [target.'cfg(all(target_arch = "arm", target_os = "none"))']
-# TODO(2) replace `$CHIP` with your chip's name (see `probe-rs chip list` output)
-runner = ["probe-rs", "run", "--chip", "STM32F103C8Tx", "--log-format=oneline"]
-# If you have an nRF52, you might also want to add "--allow-erase-all" to the list
+runner = ["probe-rs", "run", "--chip", "STM32F103C8", "--log-format=oneline"]
 
 rustflags = [
-  "-C", "linker=flip-link",
   "-C", "link-arg=-Tlink.x",
   "-C", "link-arg=-Tdefmt.x",
-  # This is needed if your flash or ram addresses are not aligned to 0x10000 in memory.x
-  # See https://github.com/rust-embedded/cortex-m-quickstart/pull/95
   "-C", "link-arg=--nmagic",
 ]
+
+[env]
+DEFMT_LOG = "info"
+
+[profile.dev]
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = true
 
 [build]
 # TODO(3) Adjust the compilation target.

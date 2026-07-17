@@ -4,6 +4,7 @@ authors = ["W060530 <3126166493@qq.com>"]
 name = "led"
 edition = "2024"
 version = "0.1.0"
+autobins = false  # 禁止自动发现 src/bin/ 目录（旧模板示例依赖 stm32f1xx-hal，已不兼容）
 
 
 # To run all the tests via `cargo test` the tests need to be explicitly disabled for the binary targets
@@ -13,35 +14,36 @@ name = "led"
 path = "src/main.rs"
 test = false
 
-[[bin]]
-name = "bitfield"
-path = "src/bin/bitfield.rs"
-test = false
-
-[[bin]]
-name = "format"
-path = "src/bin/format.rs"
-test = false
-
-[[bin]]
-name = "hello"
-path = "src/bin/hello.rs"
-test = false
-
-[[bin]]
-name = "levels"
-path = "src/bin/levels.rs"
-test = false
-
-[[bin]]
-name = "overflow"
-path = "src/bin/overflow.rs"
-test = false
-
-[[bin]]
-name = "panic"
-path = "src/bin/panic.rs"
-test = false
+# 旧模板示例暂时禁用（依赖 stm32f1xx-hal，已切换到 embassy-stm32）
+# [[bin]]
+# name = "bitfield"
+# path = "src/bin/bitfield.rs"
+# test = false
+#
+# [[bin]]
+# name = "format"
+# path = "src/bin/format.rs"
+# test = false
+#
+# [[bin]]
+# name = "hello"
+# path = "src/bin/hello.rs"
+# test = false
+#
+# [[bin]]
+# name = "levels"
+# path = "src/bin/levels.rs"
+# test = false
+#
+# [[bin]]
+# name = "overflow"
+# path = "src/bin/overflow.rs"
+# test = false
+#
+# [[bin]]
+# name = "panic"
+# path = "src/bin/panic.rs"
+# test = false
 
 [lib]
 harness = false
@@ -57,8 +59,13 @@ cortex-m-rt = "0.7"
 defmt = "1.1.1"
 defmt-rtt = "1.0"
 panic-probe = { version = "1.0", features = ["print-defmt"] }
-semihosting = "0.1.20"
-stm32f1xx-hal = { version = "0.11.0", features = ["stm32f103", "medium"] }
+
+# Embassy 异步运行时
+embassy-executor = { version = "0.10.0", features = ["platform-cortex-m", "executor-thread", "defmt", "embassy-time-driver"] }
+embassy-stm32 = { version = "0.6.0", features = ["defmt", "stm32f103c8", "time-driver-any", "memory-x"] }
+embassy-time = { version = "0.5.1", features = ["defmt", "defmt-timestamp-uptime", "tick-hz-1_000_000"] }
+
+# OLED 驱动（纯软件层，不依赖底层 HAL）
 ssd1306 = "0.10.0"
 embedded-graphics = "0.8"
 

@@ -1,5 +1,5 @@
 [target.'cfg(all(target_arch = "arm", target_os = "none"))']
-runner = ["probe-rs", "run", "--chip", "STM32F103C8", "--log-format=oneline"]
+runner = ["probe-rs", "run", "--chip", "STM32F407VG", "--log-format=oneline"]
 
 rustflags = [
   "-C", "link-arg=-Tlink.x",
@@ -8,7 +8,7 @@ rustflags = [
 ]
 
 [env]
-DEFMT_LOG = "info"
+DEFMT_LOG = "debug"
 
 [profile.dev]
 opt-level = "s"
@@ -20,9 +20,9 @@ debug = true
 # TODO(3) Adjust the compilation target.
 # Select the correct target for your processor:
 # target = "thumbv6m-none-eabi"        # Cortex-M0 and Cortex-M0+
-target = "thumbv7m-none-eabi"        # Cortex-M3
+# target = "thumbv7m-none-eabi"        # Cortex-M3
 # target = "thumbv7em-none-eabi"       # Cortex-M4 and Cortex-M7 (no FPU)
-# target = "thumbv7em-none-eabihf"     # Cortex-M4F and Cortex-M7F (with FPU)
+target = "thumbv7em-none-eabihf"     # Cortex-M4F and Cortex-M7F (with FPU)
 
 [alias]
 # `cargo rb foo` will expand to `cargo run --bin foo`

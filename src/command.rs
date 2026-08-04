@@ -1,53 +1,126 @@
-//! 串口命令解析器
-//!
-//! 解析 PC 发来的多电机控制命令。
+//! 串口命令解析器 — 底盘级命令
 //!
 //! ## 命令格式
 //! ```text
-//! 1110 → 1号电机 正转 10 圈
-//! 225  → 2号电机 反转 5 圈
-//! 411  → 4号电机 正转 1 圈
+//! F100  → 前进 100mm        L100  → 左移 100mm
+//! B100  → 后退 100mm        R100  → 右移 100mm
+//! A90   → 左转 90°          C90   → 右转 90°
+//! LF100 → 左前斜向 100mm    RF100 → 右前斜向 100mm
+//! LB100 → 左后斜向 100mm    RB100 → 右后斜向 100mm
 //! ```
-//!
-//! - 第 1 个字符 = 电机编号（`1`~`4`）
-//! - 第 2 个字符 = 方向（`1` = 正转，`2` = 反转）
-//! - 剩余字符 = 圈数（整数）
 
-use crate::motor::Direction;
+use crate::system::chassis::move_task::MoveDirection;
 
-/// 解析串口命令
+/// 解析电机单独测试命令 M<电机号><方向><脉冲数>
 ///
-/// 返回 `Some((电机号, 方向, 圈数))`，解析失败返回 `None`。
-pub fn parse_command(input: &str) -> Option<(u8, Direction, u32)> {
-    let bytes = input.as_bytes();
-
-    if bytes.len() < 3 {
+/// 例: M11100 → 电机1, 正转, 100脉冲
+/// 方向: 1=正转(CW), 2=反转(CCW)
+pub fn parse_motor_test_cmd(input: &str) -> Option<(u8, bool, u32)> {
+    let s = input.trim();
+    if s.len() < 4 || s.as_bytes()[0] != b'M' {
         return None;
     }
 
-    // 第 1 个字符 → 电机编号（'1' ~ '4'）
-    let motor_id = match bytes[0] {
-        b'1'..=b'4' => bytes[0] - b'0',
+    let motor_id = match s.as_bytes()[1] {
+        b'1'..=b'4' => s.as_bytes()[1] - b'0',
         _ => return None,
     };
 
-    // 第 2 个字符 → 方向
-    let dir = match bytes[1] {
-        b'1' => Direction::Cw,
-        b'2' => Direction::Ccw,
+    let dir = match s.as_bytes()[2] {
+        b'1' => true,  // CW (正转)
+        b'2' => false, // CCW (反转)
         _ => return None,
     };
 
-    // 剩余字符 → 圈数
-    let revs_str = core::str::from_utf8(&bytes[2..]).ok()?;
-    let revs: u32 = revs_str.parse().ok()?;
+    let pulses: u32 = core::str::from_utf8(&s.as_bytes()[3..]).ok()?.parse().ok()?;
 
-    // 0 圈无意义
-    if revs == 0 {
+    if pulses == 0 {
         return None;
     }
 
-    Some((motor_id, dir, revs))
+    Some((motor_id, dir, pulses))
+}
+
+/// 解析电机立即执行命令 I<电机号><方向><脉冲数>
+/// 与 M 命令格式相同，但使用 SyncMode::Immediate（不缓存，不依赖广播触发）
+pub fn parse_immediate_motor_test_cmd(input: &str) -> Option<(u8, bool, u32)> {
+    let s = input.trim();
+    if s.len() < 4 || s.as_bytes()[0] != b'I' {
+        return None;
+    }
+
+    let motor_id = match s.as_bytes()[1] {
+        b'1'..=b'4' => s.as_bytes()[1] - b'0',
+        _ => return None,
+    };
+
+    let dir = match s.as_bytes()[2] {
+        b'1' => true,
+        b'2' => false,
+        _ => return None,
+    };
+
+    let pulses: u32 = core::str::from_utf8(&s.as_bytes()[3..]).ok()?.parse().ok()?;
+    if pulses == 0 {
+        return None;
+    }
+    Some((motor_id, dir, pulses))
+}
+
+/// 解析底盘命令
+///
+/// 返回 `Some((方向, 距离))`，解析失败返回 `None`。
+pub fn parse_command(input: &str) -> Option<(MoveDirection, f32)> {
+    let s = input.trim();
+    if s.len() < 2 {
+        return None;
+    }
+
+    let bytes = s.as_bytes();
+
+    // 单字符方向
+    if bytes.len() >= 2 {
+        let (dir, rest) = match bytes[0] {
+            b'F' => (MoveDirection::Forward, &bytes[1..]),
+            b'B' => (MoveDirection::Backward, &bytes[1..]),
+            b'L' => {
+                if bytes.len() >= 3 && bytes[1] == b'F' {
+                    (MoveDirection::LeftForward, &bytes[2..])
+                } else if bytes.len() >= 3 && bytes[1] == b'B' {
+                    (MoveDirection::LeftBackward, &bytes[2..])
+                } else {
+                    (MoveDirection::Left, &bytes[1..])
+                }
+            }
+            b'R' => {
+                if bytes.len() >= 3 && bytes[1] == b'F' {
+                    (MoveDirection::RightForward, &bytes[2..])
+                } else if bytes.len() >= 3 && bytes[1] == b'B' {
+                    (MoveDirection::RightBackward, &bytes[2..])
+                } else {
+                    (MoveDirection::Right, &bytes[1..])
+                }
+            }
+            b'A' => (MoveDirection::RotateLeft, &bytes[1..]),
+            b'C' => (MoveDirection::RotateRight, &bytes[1..]),
+            _ => return None,
+        };
+
+        if rest.is_empty() {
+            return None;
+        }
+
+        let num_str = core::str::from_utf8(rest).ok()?;
+        let value: f32 = num_str.parse().ok()?;
+
+        if value <= 0.0 {
+            return None;
+        }
+
+        return Some((dir, value));
+    }
+
+    None
 }
 
 #[cfg(test)]
@@ -55,35 +128,91 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_parse_valid_commands() {
-        // 1号正转 10 圈
-        assert_eq!(parse_command("1110"), Some((1, Direction::Cw, 10)));
-        // 1号正转 1 圈
-        assert_eq!(parse_command("111"), Some((1, Direction::Cw, 1)));
-        // 2号反转 5 圈
-        assert_eq!(parse_command("225"), Some((2, Direction::Ccw, 5)));
-        // 4号反转 10 圈
-        assert_eq!(parse_command("4210"), Some((4, Direction::Ccw, 10)));
-        // 3号正转 100 圈
-        assert_eq!(parse_command("31100"), Some((3, Direction::Cw, 100)));
+    fn test_forward() {
+        assert!(matches!(
+            parse_command("F100"),
+            Some((MoveDirection::Forward, 100.0))
+        ));
     }
 
     #[test]
-    fn test_parse_invalid_commands() {
-        // 电机号超出范围
-        assert_eq!(parse_command("5110"), None);
-        // 方向无效
-        assert_eq!(parse_command("1310"), None);
-        // 空字符串
+    fn test_backward() {
+        assert!(matches!(
+            parse_command("B50"),
+            Some((MoveDirection::Backward, 50.0))
+        ));
+    }
+
+    #[test]
+    fn test_left() {
+        assert!(matches!(
+            parse_command("L200"),
+            Some((MoveDirection::Left, 200.0))
+        ));
+    }
+
+    #[test]
+    fn test_right() {
+        assert!(matches!(
+            parse_command("R150"),
+            Some((MoveDirection::Right, 150.0))
+        ));
+    }
+
+    #[test]
+    fn test_rotate_left() {
+        assert!(matches!(
+            parse_command("A90"),
+            Some((MoveDirection::RotateLeft, 90.0))
+        ));
+    }
+
+    #[test]
+    fn test_rotate_right() {
+        assert!(matches!(
+            parse_command("C180"),
+            Some((MoveDirection::RotateRight, 180.0))
+        ));
+    }
+
+    #[test]
+    fn test_left_forward() {
+        assert!(matches!(
+            parse_command("LF100"),
+            Some((MoveDirection::LeftForward, 100.0))
+        ));
+    }
+
+    #[test]
+    fn test_right_forward() {
+        assert!(matches!(
+            parse_command("RF100"),
+            Some((MoveDirection::RightForward, 100.0))
+        ));
+    }
+
+    #[test]
+    fn test_left_backward() {
+        assert!(matches!(
+            parse_command("LB100"),
+            Some((MoveDirection::LeftBackward, 100.0))
+        ));
+    }
+
+    #[test]
+    fn test_right_backward() {
+        assert!(matches!(
+            parse_command("RB100"),
+            Some((MoveDirection::RightBackward, 100.0))
+        ));
+    }
+
+    #[test]
+    fn test_invalid() {
         assert_eq!(parse_command(""), None);
-        // 太短
-        assert_eq!(parse_command("1"), None);
-        assert_eq!(parse_command("11"), None);
-        // 0 圈
-        assert_eq!(parse_command("110"), None);
-        // 非数字圈数
-        assert_eq!(parse_command("11abc"), None);
-        // 纯字母
-        assert_eq!(parse_command("xyz"), None);
+        assert_eq!(parse_command("X100"), None);
+        assert_eq!(parse_command("F0"), None);
+        assert_eq!(parse_command("F"), None);
+        assert_eq!(parse_command("A"), None);
     }
 }
